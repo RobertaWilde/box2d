@@ -103,6 +103,9 @@ typedef struct b2World
 	// or in the solver sets.
 	b2Array( b2Contact ) contacts;
 
+	// Cached mixed friction and restitution keyed by an unordered surface material pair.
+	b2MaterialPairTable materialPairTable;
+
 	// Used to create stable ids for islands
 	b2IdPool islandIdPool;
 

@@ -15,6 +15,7 @@
 #include "box2d/box2d.h"
 
 #include <stddef.h>
+#include <string.h>
 
 // Contacts and determinism
 // A deterministic simulation requires contacts to exist in the same order in b2Island no matter the thread count.
@@ -60,6 +61,333 @@ static b2Contact* b2GetContactFullId( b2World* world, b2ContactId contactId )
 	return contact;
 }
 
+float b2MixFriction( float frictionA, float frictionB )
+{
+	return sqrtf( frictionA * frictionB );
+}
+
+float b2MixRestitution( float restitutionA, float restitutionB )
+{
+	return b2MaxFloat( restitutionA, restitutionB );
+}
+
+static int b2CompareSurfaceMaterials( const b2SurfaceMaterial* materialA, const b2SurfaceMaterial* materialB )
+{
+	if ( materialA->userMaterialId != materialB->userMaterialId )
+	{
+		return materialA->userMaterialId < materialB->userMaterialId ? -1 : 1;
+	}
+
+	if ( materialA->friction != materialB->friction )
+	{
+		return materialA->friction < materialB->friction ? -1 : 1;
+	}
+
+	if ( materialA->restitution != materialB->restitution )
+	{
+		return materialA->restitution < materialB->restitution ? -1 : 1;
+	}
+
+	return 0;
+}
+
+static uint64_t b2HashFloat( float value )
+{
+	if ( value == 0.0f )
+	{
+		return 0;
+	}
+
+	uint32_t bits;
+	memcpy( &bits, &value, sizeof( bits ) );
+	return bits;
+}
+
+static uint64_t b2HashMaterialPairValue( uint64_t hash, uint64_t value )
+{
+	hash ^= value;
+	hash *= 0x100000001b3ull;
+	hash ^= hash >> 32;
+	return hash;
+}
+
+static uint64_t b2HashMaterialPair( const b2SurfaceMaterial* materialA, const b2SurfaceMaterial* materialB )
+{
+	uint64_t hash = 0xcbf29ce484222325ull;
+	hash = b2HashMaterialPairValue( hash, materialA->userMaterialId );
+	hash = b2HashMaterialPairValue( hash, materialB->userMaterialId );
+	hash = b2HashMaterialPairValue( hash, b2HashFloat( materialA->friction ) );
+	hash = b2HashMaterialPairValue( hash, b2HashFloat( materialB->friction ) );
+	hash = b2HashMaterialPairValue( hash, b2HashFloat( materialA->restitution ) );
+	hash = b2HashMaterialPairValue( hash, b2HashFloat( materialB->restitution ) );
+	return hash;
+}
+
+b2ContactMaterial b2CombineSurfaceMaterials( const b2SurfaceMaterial* materialA, const b2SurfaceMaterial* materialB,
+											 b2FrictionCallbackFcn* frictionCallback,
+											 b2RestitutionCallbackFcn* restitutionCallback )
+{
+	if ( materialA == NULL && materialB == NULL )
+	{
+		b2SurfaceMaterial material = b2DefaultSurfaceMaterial();
+		return (b2ContactMaterial){
+			.friction = material.friction,
+			.restitution = material.restitution,
+			.source = b2_contactMaterialSourceBothMissing,
+		};
+	}
+
+	if ( materialA == NULL )
+	{
+		return (b2ContactMaterial){
+			.friction = materialB->friction,
+			.restitution = materialB->restitution,
+			.source = b2_contactMaterialSourceMissingA,
+		};
+	}
+
+	if ( materialB == NULL )
+	{
+		return (b2ContactMaterial){
+			.friction = materialA->friction,
+			.restitution = materialA->restitution,
+			.source = b2_contactMaterialSourceMissingB,
+		};
+	}
+
+	bool hasFrictionCallback = frictionCallback != NULL;
+	bool hasRestitutionCallback = restitutionCallback != NULL;
+
+	b2ContactMaterialSource source = b2_contactMaterialSourceDefault;
+	if ( hasFrictionCallback && hasRestitutionCallback )
+	{
+		source = b2_contactMaterialSourceBothCallbacks;
+	}
+	else if ( hasFrictionCallback )
+	{
+		source = b2_contactMaterialSourceFrictionCallback;
+	}
+	else if ( hasRestitutionCallback )
+	{
+		source = b2_contactMaterialSourceRestitutionCallback;
+	}
+
+	float friction = hasFrictionCallback
+						 ? frictionCallback( materialA->friction, materialA->userMaterialId, materialB->friction,
+											 materialB->userMaterialId )
+						 : b2MixFriction( materialA->friction, materialB->friction );
+
+	float restitution =
+		hasRestitutionCallback
+			? restitutionCallback( materialA->restitution, materialA->userMaterialId, materialB->restitution,
+								   materialB->userMaterialId )
+			: b2MixRestitution( materialA->restitution, materialB->restitution );
+
+	return (b2ContactMaterial){
+		.friction = friction,
+		.restitution = restitution,
+		.source = source,
+	};
+}
+
+static bool b2MaterialPairEqual( const b2MaterialPairEntry* entry, uint64_t userMaterialIdA, uint64_t userMaterialIdB,
+								 float frictionA, float frictionB, float restitutionA, float restitutionB )
+{
+	return entry->userMaterialIdA == userMaterialIdA && entry->userMaterialIdB == userMaterialIdB &&
+		   entry->frictionA == frictionA && entry->frictionB == frictionB && entry->restitutionA == restitutionA &&
+		   entry->restitutionB == restitutionB;
+}
+
+static b2MaterialPairEntry* b2FindMaterialPairSlot( b2MaterialPairTable* table, uint64_t hash, uint64_t userMaterialIdA,
+													uint64_t userMaterialIdB, float frictionA, float frictionB,
+													float restitutionA, float restitutionB )
+{
+	uint32_t index = (uint32_t)hash & ( table->capacity - 1 );
+	for ( ;; )
+	{
+		b2MaterialPairEntry* entry = table->entries + index;
+		if ( entry->occupied == false ||
+			 b2MaterialPairEqual( entry, userMaterialIdA, userMaterialIdB, frictionA, frictionB, restitutionA,
+								  restitutionB ) )
+		{
+			return entry;
+		}
+
+		index = ( index + 1 ) & ( table->capacity - 1 );
+	}
+}
+
+static void b2InsertMaterialPairEntry( b2MaterialPairTable* table, const b2MaterialPairEntry* source )
+{
+	b2MaterialPairEntry* entry =
+		b2FindMaterialPairSlot( table, source->hash, source->userMaterialIdA, source->userMaterialIdB, source->frictionA,
+							   source->frictionB, source->restitutionA, source->restitutionB );
+	B2_ASSERT( entry->occupied == false );
+	*entry = *source;
+	entry->occupied = true;
+	table->count += 1;
+}
+
+static void b2GrowMaterialPairTable( b2MaterialPairTable* table )
+{
+	uint32_t oldCapacity = table->capacity;
+	b2MaterialPairEntry* oldEntries = table->entries;
+
+	table->capacity *= 2;
+	table->count = 0;
+	table->entries = b2Alloc( table->capacity * sizeof( b2MaterialPairEntry ) );
+	memset( table->entries, 0, table->capacity * sizeof( b2MaterialPairEntry ) );
+
+	for ( uint32_t i = 0; i < oldCapacity; ++i )
+	{
+		b2MaterialPairEntry* entry = oldEntries + i;
+		if ( entry->occupied )
+		{
+			b2InsertMaterialPairEntry( table, entry );
+		}
+	}
+
+	b2Free( oldEntries, oldCapacity * sizeof( b2MaterialPairEntry ) );
+}
+
+void b2CreateMaterialPairTable( b2World* world, int capacity )
+{
+	uint32_t tableCapacity = 16;
+	while ( tableCapacity < (uint32_t)b2MaxInt( 16, capacity ) )
+	{
+		tableCapacity *= 2;
+	}
+
+	world->materialPairTable.capacity = tableCapacity;
+	world->materialPairTable.count = 0;
+	world->materialPairTable.entries = b2Alloc( tableCapacity * sizeof( b2MaterialPairEntry ) );
+	memset( world->materialPairTable.entries, 0, tableCapacity * sizeof( b2MaterialPairEntry ) );
+}
+
+void b2DestroyMaterialPairTable( b2World* world )
+{
+	if ( world->materialPairTable.entries != NULL )
+	{
+		b2Free( world->materialPairTable.entries,
+				world->materialPairTable.capacity * sizeof( b2MaterialPairEntry ) );
+	}
+
+	world->materialPairTable = (b2MaterialPairTable){ 0 };
+}
+
+void b2ClearMaterialPairTable( b2World* world )
+{
+	if ( world->materialPairTable.entries == NULL )
+	{
+		return;
+	}
+
+	memset( world->materialPairTable.entries, 0,
+			world->materialPairTable.capacity * sizeof( b2MaterialPairEntry ) );
+	world->materialPairTable.count = 0;
+}
+
+static b2MaterialPairEntry* b2GetMaterialPairEntry( b2World* world, const b2SurfaceMaterial* materialA,
+													const b2SurfaceMaterial* materialB )
+{
+	const b2SurfaceMaterial* first = materialA;
+	const b2SurfaceMaterial* second = materialB;
+	if ( b2CompareSurfaceMaterials( first, second ) > 0 )
+	{
+		const b2SurfaceMaterial* temp = first;
+		first = second;
+		second = temp;
+	}
+
+	uint64_t hash = b2HashMaterialPair( first, second );
+	if ( 2 * world->materialPairTable.count >= world->materialPairTable.capacity )
+	{
+		b2GrowMaterialPairTable( &world->materialPairTable );
+	}
+
+	b2MaterialPairEntry* entry =
+		b2FindMaterialPairSlot( &world->materialPairTable, hash, first->userMaterialId, second->userMaterialId,
+								first->friction, second->friction, first->restitution, second->restitution );
+	if ( entry->occupied )
+	{
+		return entry;
+	}
+
+	b2ContactMaterial material = b2CombineSurfaceMaterials( first, second, world->frictionCallback,
+														   world->restitutionCallback );
+	*entry = (b2MaterialPairEntry){
+		.hash = hash,
+		.userMaterialIdA = first->userMaterialId,
+		.userMaterialIdB = second->userMaterialId,
+		.frictionA = first->friction,
+		.frictionB = second->friction,
+		.restitutionA = first->restitution,
+		.restitutionB = second->restitution,
+		.friction = material.friction,
+		.restitution = material.restitution,
+		.source = material.source,
+		.occupied = true,
+	};
+	world->materialPairTable.count += 1;
+	return entry;
+}
+
+b2ContactMaterial b2GetContactMaterialForShapes( b2World* world, const b2Shape* shapeA, const b2Shape* shapeB )
+{
+	b2MaterialPairEntry* entry = b2GetMaterialPairEntry( world, &shapeA->material, &shapeB->material );
+	return (b2ContactMaterial){
+		.friction = entry->friction,
+		.restitution = entry->restitution,
+		.source = entry->source,
+	};
+}
+
+void b2RefreshShapeContactMaterials( b2World* world, b2Shape* shape )
+{
+	b2Body* body = b2Array_Get( world->bodies, shape->bodyId );
+	int edgeKey = body->headContactKey;
+	while ( edgeKey != B2_NULL_INDEX )
+	{
+		int contactId = edgeKey >> 1;
+		int edgeIndex = edgeKey & 1;
+
+		b2Contact* contact = b2Array_Get( world->contacts, contactId );
+		if ( contact->shapeIdA == shape->id || contact->shapeIdB == shape->id )
+		{
+			b2Shape* shapeA = b2Array_Get( world->shapes, contact->shapeIdA );
+			b2Shape* shapeB = b2Array_Get( world->shapes, contact->shapeIdB );
+			b2ContactSim* contactSim = b2GetContactSim( world, contact );
+			b2ContactMaterial material = b2GetContactMaterialForShapes( world, shapeA, shapeB );
+			contactSim->friction = material.friction;
+			contactSim->restitution = material.restitution;
+			contactSim->materialSource = material.source;
+			contactSim->simFlags &= ~b2_simRelativeTransformValid;
+		}
+
+		edgeKey = contact->edges[edgeIndex].nextKey;
+	}
+}
+
+void b2RefreshAllContactMaterials( b2World* world )
+{
+	for ( int contactId = 0; contactId < world->contacts.count; ++contactId )
+	{
+		b2Contact* contact = world->contacts.data + contactId;
+		if ( contact->contactId == B2_NULL_INDEX )
+		{
+			continue;
+		}
+
+		b2Shape* shapeA = b2Array_Get( world->shapes, contact->shapeIdA );
+		b2Shape* shapeB = b2Array_Get( world->shapes, contact->shapeIdB );
+		b2ContactSim* contactSim = b2GetContactSim( world, contact );
+		b2ContactMaterial material = b2GetContactMaterialForShapes( world, shapeA, shapeB );
+		contactSim->friction = material.friction;
+		contactSim->restitution = material.restitution;
+		contactSim->materialSource = material.source;
+	}
+}
+
 b2ContactData b2Contact_GetData( b2ContactId contactId )
 {
 	b2World* world = b2GetWorld( contactId.world0 );
@@ -83,9 +411,70 @@ b2ContactData b2Contact_GetData( b2ContactId contactId )
 				.generation = shapeB->generation,
 			},
 		.manifold = contactSim->manifold,
+		.material = {
+			.friction = contactSim->friction,
+			.restitution = contactSim->restitution,
+			.source = contactSim->materialSource,
+		},
 	};
 
 	return data;
+}
+
+b2ContactMaterial b2Contact_GetMaterial( b2ContactId contactId )
+{
+	b2World* world = b2GetWorld( contactId.world0 );
+	b2Contact* contact = b2GetContactFullId( world, contactId );
+	b2ContactSim* contactSim = b2GetContactSim( world, contact );
+	return (b2ContactMaterial){
+		.friction = contactSim->friction,
+		.restitution = contactSim->restitution,
+		.source = contactSim->materialSource,
+	};
+}
+
+b2ContactMaterial b2ShapePair_GetContactMaterial( b2ShapeId shapeIdA, b2ShapeId shapeIdB )
+{
+	bool validA = b2Shape_IsValid( shapeIdA );
+	bool validB = b2Shape_IsValid( shapeIdB );
+
+	if ( validA && validB && shapeIdA.world0 == shapeIdB.world0 )
+	{
+		b2World* world = b2GetWorld( shapeIdA.world0 );
+		b2Shape* shapeA = b2Array_Get( world->shapes, shapeIdA.index1 - 1 );
+		b2Shape* shapeB = b2Array_Get( world->shapes, shapeIdB.index1 - 1 );
+		B2_ASSERT( shapeA->generation == shapeIdA.generation && shapeB->generation == shapeIdB.generation );
+		return b2GetContactMaterialForShapes( world, shapeA, shapeB );
+	}
+
+	if ( validA )
+	{
+		b2World* world = b2GetWorld( shapeIdA.world0 );
+		b2Shape* shapeA = b2Array_Get( world->shapes, shapeIdA.index1 - 1 );
+		return (b2ContactMaterial){
+			.friction = shapeA->material.friction,
+			.restitution = shapeA->material.restitution,
+			.source = b2_contactMaterialSourceMissingB,
+		};
+	}
+
+	if ( validB )
+	{
+		b2World* world = b2GetWorld( shapeIdB.world0 );
+		b2Shape* shapeB = b2Array_Get( world->shapes, shapeIdB.index1 - 1 );
+		return (b2ContactMaterial){
+			.friction = shapeB->material.friction,
+			.restitution = shapeB->material.restitution,
+			.source = b2_contactMaterialSourceMissingA,
+		};
+	}
+
+	b2SurfaceMaterial material = b2DefaultSurfaceMaterial();
+	return (b2ContactMaterial){
+		.friction = material.friction,
+		.restitution = material.restitution,
+		.source = b2_contactMaterialSourceBothMissing,
+	};
 }
 
 typedef b2LocalManifold b2ManifoldFcn( const b2Shape* shapeA, const b2Shape* shapeB, b2Transform xf,
@@ -363,27 +752,11 @@ void b2CreateContact( b2World* world, b2Shape* shapeA, b2Shape* shapeB )
 	contactSim->cache = b2_emptySimplexCache;
 	contactSim->manifold = (b2Manifold){ 0 };
 
-	// These get updated in the narrow phase, but these are needed for first touch
-	if ( world->frictionCallback == NULL )
-	{
-		contactSim->friction = b2MixFriction( shapeA->material.friction, shapeB->material.friction );
-	}
-	else
-	{
-		contactSim->friction = world->frictionCallback( shapeA->material.friction, shapeA->material.userMaterialId,
-														shapeB->material.friction, shapeB->material.userMaterialId );
-	}
-
-	if ( world->restitutionCallback == NULL )
-	{
-		contactSim->restitution = b2MixRestitution( shapeA->material.restitution, shapeB->material.restitution );
-	}
-	else
-	{
-		contactSim->restitution =
-			world->restitutionCallback( shapeA->material.restitution, shapeA->material.userMaterialId,
-										shapeB->material.restitution, shapeB->material.userMaterialId );
-	}
+	// Cache once for this material pair. Later contacts with the same materials reuse this row.
+	b2ContactMaterial material = b2GetContactMaterialForShapes( world, shapeA, shapeB );
+	contactSim->friction = material.friction;
+	contactSim->restitution = material.restitution;
+	contactSim->materialSource = material.source;
 
 	contactSim->tangentSpeed = 0.0f;
 	contactSim->simFlags = contact->flags;
@@ -602,28 +975,6 @@ bool b2UpdateContact( b2World* world, b2ContactSim* contactSim, b2Shape* shapeA,
 
 		mp->separation = local.points[i].separation;
 		mp->id = local.points[i].id;
-	}
-
-	// Keep these updated in case the values on the shapes are modified
-	if ( world->frictionCallback == NULL )
-	{
-		contactSim->friction = b2MixFriction( shapeA->material.friction, shapeB->material.friction );
-	}
-	else
-	{
-		contactSim->friction = world->frictionCallback( shapeA->material.friction, shapeA->material.userMaterialId,
-														shapeB->material.friction, shapeB->material.userMaterialId );
-	}
-
-	if ( world->restitutionCallback == NULL )
-	{
-		contactSim->restitution = b2MixRestitution( shapeA->material.restitution, shapeB->material.restitution );
-	}
-	else
-	{
-		contactSim->restitution =
-			world->restitutionCallback( shapeA->material.restitution, shapeA->material.userMaterialId,
-										shapeB->material.restitution, shapeB->material.userMaterialId );
 	}
 
 	if ( shapeA->material.rollingResistance > 0.0f || shapeB->material.rollingResistance > 0.0f )

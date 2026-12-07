@@ -478,6 +478,11 @@ int b2Body_GetContactData( b2BodyId bodyId, b2ContactData* contactData, int capa
 
 			b2ContactSim* contactSim = b2GetContactSim( world, contact );
 			contactData[index].manifold = contactSim->manifold;
+			contactData[index].material = (b2ContactMaterial){
+				.friction = contactSim->friction,
+				.restitution = contactSim->restitution,
+				.source = contactSim->materialSource,
+			};
 
 			index += 1;
 		}

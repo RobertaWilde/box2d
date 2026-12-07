@@ -100,6 +100,47 @@ typedef float b2FrictionCallbackFcn( float frictionA, uint64_t userMaterialIdA, 
 typedef float b2RestitutionCallbackFcn( float restitutionA, uint64_t userMaterialIdA, float restitutionB,
 										uint64_t userMaterialIdB );
 
+/// Identifies how contact friction and restitution were produced.
+/// @ingroup contact
+typedef enum b2ContactMaterialSource
+{
+	/// Both values came from the built-in mixing rules.
+	b2_contactMaterialSourceDefault = 0,
+
+	/// Friction came from the friction callback.
+	b2_contactMaterialSourceFrictionCallback,
+
+	/// Restitution came from the restitution callback.
+	b2_contactMaterialSourceRestitutionCallback,
+
+	/// Both values came from callbacks.
+	b2_contactMaterialSourceBothCallbacks,
+
+	/// Material A was unavailable, so material B was used directly.
+	b2_contactMaterialSourceMissingA,
+
+	/// Material B was unavailable, so material A was used directly.
+	b2_contactMaterialSourceMissingB,
+
+	/// Both materials were unavailable, so the default surface material was used.
+	b2_contactMaterialSourceBothMissing
+} b2ContactMaterialSource;
+
+/// The combined contact parameters for a pair of surface materials. The values are stored in the
+/// world material-pair cache and are copied into each touching contact.
+/// @ingroup contact
+typedef struct b2ContactMaterial
+{
+	/// Combined Coulomb friction coefficient.
+	float friction;
+
+	/// Combined coefficient of restitution.
+	float restitution;
+
+	/// Source of the combined values.
+	b2ContactMaterialSource source;
+} b2ContactMaterial;
+
 /// Result from b2World_CastRayClosest If there is initial overlap the fraction and normal will be
 /// zero while the point is an arbitrary point in the overlap region.
 /// @ingroup world
@@ -1341,6 +1382,9 @@ typedef struct b2ContactData
 
 	/// The manifold copied from the contact.
 	b2Manifold manifold;
+
+	/// The combined friction and restitution cached for this contact.
+	b2ContactMaterial material;
 } b2ContactData;
 
 /// Prototype for a contact filter callback. This is called when a contact pair is considered for

@@ -32,7 +32,7 @@
 
 // Bump this if any of the data structures below get modified. The layout hash only catches
 // size changes, a same-size reinterpretation like the contact cache reshape needs this bump.
-#define B2_SNAP_VERSION 15u
+#define B2_SNAP_VERSION 16u
 
 // Header flag bits
 #define B2_SNAP_FLAG_VALIDATION 0x1u // image was built with validation, only used for diagnostics
@@ -848,6 +848,10 @@ static bool b2DeserializeIntoShell( b2SnapReader* r, b2World* world )
 	b2Array_Clear( world->contactEndEvents[1] );
 	b2Array_Clear( world->contactHitEvents );
 	b2Array_Clear( world->jointEvents );
+
+	// The material-pair cache is host state. Contacts carry the mixed values in the image, and the
+	// cache rebuilds lazily from the restored materials.
+	b2ClearMaterialPairTable( world );
 
 	return r->ok;
 }

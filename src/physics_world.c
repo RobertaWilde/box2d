@@ -229,6 +229,7 @@ b2WorldId b2CreateWorld( const b2WorldDef* def )
 
 	world->contactIdPool = b2CreateIdPool();
 	b2Array_CreateN( world->contacts, b2MaxInt( 16, def->capacity.contactCount ) );
+	b2CreateMaterialPairTable( world, 16 );
 
 	world->jointIdPool = b2CreateIdPool();
 	b2Array_CreateN( world->joints, 16 );
@@ -404,6 +405,7 @@ void b2DestroyWorld( b2WorldId worldId )
 	b2Array_Destroy( world->chainShapes );
 	b2Array_Destroy( world->contacts );
 	b2Array_Destroy( world->joints );
+	b2DestroyMaterialPairTable( world );
 
 	for ( int i = 0; i < world->islands.count; ++i )
 	{
@@ -2467,6 +2469,8 @@ void b2World_SetFrictionCallback( b2WorldId worldId, b2FrictionCallbackFcn* call
 	}
 
 	world->frictionCallback = callback;
+	b2ClearMaterialPairTable( world );
+	b2RefreshAllContactMaterials( world );
 }
 
 void b2World_SetRestitutionCallback( b2WorldId worldId, b2RestitutionCallbackFcn* callback )
@@ -2478,6 +2482,8 @@ void b2World_SetRestitutionCallback( b2WorldId worldId, b2RestitutionCallbackFcn
 	}
 
 	world->restitutionCallback = callback;
+	b2ClearMaterialPairTable( world );
+	b2RefreshAllContactMaterials( world );
 }
 
 void b2World_SetWorkerCount( b2WorldId worldId, int count )
@@ -2609,8 +2615,9 @@ void b2World_DumpMemoryStats( b2WorldId worldId )
 	int shapeArrayBytes = b2Array_ByteCount( world->shapes ) + b2Array_ByteCount( world->fatAABBs );
 	int chainArrayBytes = b2Array_ByteCount( world->chainShapes );
 	int sensorArrayBytes = b2Array_ByteCount( world->sensors );
+	int materialPairBytes = (int)( world->materialPairTable.capacity * sizeof( b2MaterialPairEntry ) );
 	total += bodyArrayBytes + solverSetArrayBytes + jointArrayBytes + contactArrayBytes + islandArrayBytes +
-			 islandLinkBytes + shapeArrayBytes + chainArrayBytes + sensorArrayBytes;
+			 islandLinkBytes + shapeArrayBytes + chainArrayBytes + sensorArrayBytes + materialPairBytes;
 
 	fprintf( file, "world arrays\n" );
 	fprintf( file, "bodies: %d\n", bodyArrayBytes );
@@ -2622,6 +2629,7 @@ void b2World_DumpMemoryStats( b2WorldId worldId )
 	fprintf( file, "shapes: %d\n", shapeArrayBytes );
 	fprintf( file, "chains: %d\n", chainArrayBytes );
 	fprintf( file, "sensors: %d\n", sensorArrayBytes );
+	fprintf( file, "material pairs: %d (%u)\n", materialPairBytes, world->materialPairTable.count );
 	fprintf( file, "\n" );
 
 	// Chain shapes own index and surface material arrays

@@ -251,6 +251,14 @@ B2_API void b2World_SetFrictionCallback( b2WorldId worldId, b2FrictionCallbackFc
 /// Set the restitution callback. Passing NULL resets to default.
 B2_API void b2World_SetRestitutionCallback( b2WorldId worldId, b2RestitutionCallbackFcn* callback );
 
+/// Mix two friction coefficients using the built-in rule: sqrt(frictionA * frictionB).
+/// @ingroup contact
+B2_API float b2MixFriction( float frictionA, float frictionB );
+
+/// Mix two restitution coefficients using the built-in rule: max(restitutionA, restitutionB).
+/// @ingroup contact
+B2_API float b2MixRestitution( float restitutionA, float restitutionB );
+
 /// Set the worker count. Must be in the range [1, B2_MAX_WORKERS]
 B2_API void b2World_SetWorkerCount( b2WorldId worldId, int count );
 
@@ -773,6 +781,12 @@ B2_API void b2Shape_SetSurfaceMaterial( b2ShapeId shapeId, const b2SurfaceMateri
 
 /// Get the shape surface material
 B2_API b2SurfaceMaterial b2Shape_GetSurfaceMaterial( b2ShapeId shapeId );
+
+/// Get the combined contact material for two shapes and cache it for the material pair. The order
+/// of the shape ids does not affect the result. If one shape is invalid, its material is treated
+/// as missing and the other material is used directly.
+/// @ingroup shape
+B2_API b2ContactMaterial b2ShapePair_GetContactMaterial( b2ShapeId shapeIdA, b2ShapeId shapeIdB );
 
 /// Get the shape filter
 B2_API b2Filter b2Shape_GetFilter( b2ShapeId shapeId );
@@ -1601,6 +1615,9 @@ B2_API bool b2Contact_IsValid( b2ContactId id );
 
 /// Get the data for a contact. The manifold may have no points if the contact is not touching.
 B2_API b2ContactData b2Contact_GetData( b2ContactId contactId );
+
+/// Get the cached friction, restitution, and source for a contact.
+B2_API b2ContactMaterial b2Contact_GetMaterial( b2ContactId contactId );
 
 /**@}*/
 

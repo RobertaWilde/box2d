@@ -787,6 +787,7 @@ void b2Chain_SetSurfaceMaterial( b2ChainId chainId, const b2SurfaceMaterial* mat
 	int shapeId = chainShape->shapeIndices[segmentIndex];
 	b2Shape* shape = b2Array_Get( world->shapes, shapeId );
 	shape->material = *material;
+	b2RefreshShapeContactMaterials( world, shape );
 }
 
 void b2Chain_SetAllSurfaceMaterials( b2ChainId chainId, const b2SurfaceMaterial* material )
@@ -808,6 +809,7 @@ void b2Chain_SetAllSurfaceMaterials( b2ChainId chainId, const b2SurfaceMaterial*
 		int shapeId = chainShape->shapeIndices[i];
 		b2Shape* shape = b2Array_Get( world->shapes, shapeId );
 		shape->material = *material;
+		b2RefreshShapeContactMaterials( world, shape );
 	}
 }
 
@@ -1369,22 +1371,7 @@ float b2Shape_GetDensity( b2ShapeId shapeId )
 
 static void b2InvalidateContactRecycling( b2World* world, b2Shape* shape )
 {
-	b2Body* body = b2Array_Get( world->bodies, shape->bodyId );
-	int edgeKey = body->headContactKey;
-	while ( edgeKey != B2_NULL_INDEX )
-	{
-		int contactId = edgeKey >> 1;
-		int edgeIndex = edgeKey & 1;
-
-		b2Contact* contact = b2Array_Get( world->contacts, contactId );
-		if ( contact->shapeIdA == shape->id || contact->shapeIdB == shape->id )
-		{
-			b2ContactSim* contactSim = b2GetContactSim( world, contact );
-			contactSim->simFlags &= ~b2_simRelativeTransformValid;
-		}
-
-		edgeKey = contact->edges[edgeIndex].nextKey;
-	}
+	b2RefreshShapeContactMaterials( world, shape );
 }
 
 void b2Shape_SetFriction( b2ShapeId shapeId, float friction )
@@ -1970,6 +1957,11 @@ int b2Shape_GetContactData( b2ShapeId shapeId, b2ContactData* contactData, int c
 
 			b2ContactSim* contactSim = b2GetContactSim( world, contact );
 			contactData[index].manifold = contactSim->manifold;
+			contactData[index].material = (b2ContactMaterial){
+				.friction = contactSim->friction,
+				.restitution = contactSim->restitution,
+				.source = contactSim->materialSource,
+			};
 			index += 1;
 		}
 

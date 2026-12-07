@@ -96,6 +96,8 @@ float mixedFriction = sqrtf(b2Shape_GetFriction(shapeIdA) * b2Shape_GetFriction(
 
 If one shape has zero friction then the mixed friction will be zero.
 
+The built-in rule is also available at run-time as `b2MixFriction`.
+
 ## Restitution {#restitution}
 
 [Restitution](https://en.wikipedia.org/wiki/Coefficient_of_restitution) is used to make objects
@@ -113,6 +115,9 @@ float mixedRestitution = b2MaxFloat(restitutionA, restitutionB);
 Restitution is combined this way so that you can have a bouncy super ball without having a bouncy
 floor.
 
+The built-in rule is also available at run-time as `b2MixRestitution`. When both restitutions are
+zero the mixed restitution is zero.
+
 When a shape develops multiple contacts, restitution is simulated approximately. This is because
 Box2D uses a sequential solver. Box2D also uses inelastic collisions when the collision velocity is
 small. This is done to prevent jitter. See `b2WorldDef::restitutionThreshold`.
@@ -125,6 +130,32 @@ definition.
 // Number of restitution iterations. A higher number can improve accuracy.
 worldDef.restitutionIterations = 2;
 ```
+
+## Contact material cache {#contact-material-cache}
+
+Each world has a material-pair table with the columns *material pair*, *friction*, *restitution*
+and *source*. The pair is unordered, so `(A, B)` and `(B, A)` address the same row. A pair is
+synthesized once when its first contact is created. The resulting values are copied into every
+contact that uses that material pair, so the solver never recombines material values during its
+parallel collide pass.
+
+A contact stores its current values in `b2ContactData::material`. Existing contacts are refreshed
+immediately when `b2Shape_SetFriction`, `b2Shape_SetRestitution`, `b2Shape_SetUserMaterial`,
+`b2Shape_SetSurfaceMaterial`, `b2Chain_SetSurfaceMaterial`,
+`b2Chain_SetAllSurfaceMaterials`, or either world material callback is changed.
+
+You can query the cache without holding a contact id:
+
+```c
+b2ContactMaterial material = b2ShapePair_GetContactMaterial( shapeIdA, shapeIdB );
+printf( "friction = %g, restitution = %g, source = %d\n", material.friction, material.restitution,
+        (int)material.source );
+```
+
+If one shape is invalid, its material is treated as missing and the remaining material is used
+directly. If both are invalid, `b2DefaultSurfaceMaterial` is used. The source field reports this
+fallback as `b2_contactMaterialSourceMissingA`, `b2_contactMaterialSourceMissingB`, or
+`b2_contactMaterialSourceBothMissing`.
 
 ## Rolling resistance
 
@@ -173,8 +204,9 @@ if (result.hit == true)
 ## Friction and restitution callbacks {#material-callbacks}
 
 Advanced users can override friction and restitution mixing using b2FrictionCallbackFcn and
-b2RestitutionCallbackFcn. These should be very lightweight functions because they are called
-frequently. See the API reference for details.
+b2RestitutionCallbackFcn. Because the result is cached by material pair, a callback runs when the
+world first sees that pair and again only when a material or callback changes. This keeps callback
+cost out of the per-step collide pass. See the API reference for details.
 
 ```c
 float MyFrictionCallback(float frictionA, uint64_t userMaterialIdA, float frictionB, uint64_t userMaterialIdB)
@@ -190,6 +222,11 @@ float MyFrictionCallback(float frictionA, uint64_t userMaterialIdA, float fricti
 b2WorldDef worldDef = b2DefaultWorldDef();
 worldDef.frictionCallback = MyFrictionCallback;
 ```
+
+Callbacks receive materials in a canonical order, not necessarily the order in which the shapes
+were passed to Box2D. This makes the result independent of shape creation and query order. A
+callback must therefore treat its two material arguments symmetrically or use `userMaterialId` as
+the tie-breaker.
 
 ## Tangent speed
 

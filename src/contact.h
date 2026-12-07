@@ -141,13 +141,49 @@ typedef struct b2ContactSim
 	// Mixed friction and restitution
 	float friction;
 	float restitution;
+	b2ContactMaterialSource materialSource;
 	float rollingResistance;
 	float tangentSpeed;
 
 	b2SimplexCache cache;
 } b2ContactSim;
 
+// A row in the world material-pair cache. The material pair is unordered and stored in canonical
+// order so reversing a query cannot create a second row.
+typedef struct b2MaterialPairEntry
+{
+	uint64_t hash;
+	uint64_t userMaterialIdA;
+	uint64_t userMaterialIdB;
+	float frictionA;
+	float frictionB;
+	float restitutionA;
+	float restitutionB;
+	float friction;
+	float restitution;
+	b2ContactMaterialSource source;
+	bool occupied;
+} b2MaterialPairEntry;
+
+typedef struct b2MaterialPairTable
+{
+	b2MaterialPairEntry* entries;
+	uint32_t capacity;
+	uint32_t count;
+} b2MaterialPairTable;
+
 bool b2CanCollide( b2ShapeType typeA, b2ShapeType typeB );
+
+b2ContactMaterial b2CombineSurfaceMaterials( const b2SurfaceMaterial* materialA, const b2SurfaceMaterial* materialB,
+											 b2FrictionCallbackFcn* frictionCallback,
+											 b2RestitutionCallbackFcn* restitutionCallback );
+b2ContactMaterial b2GetContactMaterialForShapes( b2World* world, const b2Shape* shapeA, const b2Shape* shapeB );
+
+void b2CreateMaterialPairTable( b2World* world, int capacity );
+void b2DestroyMaterialPairTable( b2World* world );
+void b2ClearMaterialPairTable( b2World* world );
+void b2RefreshShapeContactMaterials( b2World* world, b2Shape* shape );
+void b2RefreshAllContactMaterials( b2World* world );
 
 void b2CreateContact( b2World* world, b2Shape* shapeA, b2Shape* shapeB );
 void b2DestroyContact( b2World* world, b2Contact* contact );
@@ -159,13 +195,3 @@ bool b2UpdateContact( b2World* world, b2ContactSim* contactSim, b2Shape* shapeA,
 
 b2DeclareArray( b2Contact );
 b2DeclareArray( b2ContactSim );
-
-static inline float b2MixFriction( float frictionA, float frictionB )
-{
-	return sqrtf( frictionA * frictionB );
-}
-
-static inline float b2MixRestitution( float restitutionA, float restitutionB )
-{
-	return b2MaxFloat( restitutionA, restitutionB );
-}

@@ -97,8 +97,8 @@ A contact is only recycled when both bodies have recycling enabled, so disabling
 is enough.
 
 > [!note]
-> Recycled contacts skip friction and restitution updates. They also skip pre-solve
-> callbacks.
+> Recycled contacts skip pre-solve callbacks. Material changes still refresh their cached material
+> and invalidate recycling.
 
 A small body resting on a larger rotating body can drift when the contact is recycled. See
 [Known Limitations](@ref recycling-drift).
@@ -130,13 +130,16 @@ int shapeContactCount = b2Shape_GetContactData(myShapeId, contactData, 10);
 int bodyContactCount = b2Body_GetContactData(myBodyId, contactData, 10);
 ```
 
-`b2ContactData` contains the two shape ids and the manifold.
+`b2ContactData` contains the two shape ids, the manifold, and the cached contact material. The
+material reports the combined friction, combined restitution, and where those values came from
+(default rules, callbacks, or a missing-material fallback).
 
 ```c
 for (int i = 0; i < bodyContactCount; ++i)
 {
     b2ContactData* data = contactData + i;
     printf("point count = %d\n", data->manifold.pointCount);
+    printf("friction = %g, restitution = %g\n", data->material.friction, data->material.restitution);
 }
 ```
 
