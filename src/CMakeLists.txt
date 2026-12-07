@@ -50,6 +50,7 @@ set(BOX2D_SOURCE_FILES
 	prismatic_joint.c
 	qsort.h
 	recording_ops.inl
+	rope_constraint.c
 	recording.c
 	recording.h
 	replay.c
@@ -89,6 +90,7 @@ set(BOX2D_API_FILES
 	../include/box2d/id.h
 	../include/box2d/math_functions.h
 	../include/box2d/math_types.h
+	../include/box2d/rope.h
 	../include/box2d/types.h
 )
 

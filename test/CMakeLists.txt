@@ -18,6 +18,7 @@ set(BOX2D_TEST_FILES
     test_mover.c
     test_recording.c
     test_restitution.c
+    test_rope.c
     test_shape.c
     test_snapshot.c
     test_sort.c

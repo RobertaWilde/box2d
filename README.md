@@ -31,6 +31,7 @@ Status](https://github.com/erincatto/box2d/actions/workflows/build.yml/badge.svg
 - Island based sleep
 - Revolute, prismatic, distance, motor, weld, and wheel joints
 - Joint limits, motors, springs, and friction
+- Dense rope length table with maximum-length clamping, mass-weighted position correction, radial velocity projection, and stretch statistics
 - Joint and contact forces
 - Body movement events and sleep notification
 

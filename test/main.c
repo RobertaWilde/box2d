@@ -47,6 +47,7 @@ extern int RecordingQueryScrubTest( void );
 extern int RecordingSIMDWidthTest( void );
 extern int ReStepRaceTest( void );
 extern int RestitutionTest( void );
+extern int RopeTest( void );
 extern int ShapeTest( void );
 extern int SnapshotTest( void );
 extern int SortTest( void );
@@ -128,6 +129,7 @@ int main( int argc, char** argv )
 	MAYBE_RUN_TEST( RecordingTest );
 	MAYBE_RUN_TEST( ReStepRaceTest );
 	MAYBE_RUN_TEST( RestitutionTest );
+	MAYBE_RUN_TEST( RopeTest );
 	MAYBE_RUN_TEST( ShapeTest );
 	MAYBE_RUN_TEST( SnapshotTest );
 	MAYBE_RUN_TEST( SortTest );
