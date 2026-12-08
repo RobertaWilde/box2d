@@ -24,6 +24,7 @@ set(BOX2D_TEST_FILES
     test_step.c
     test_table.c
     test_thread.c
+    test_timestep.c
     test_world.c
 )
 

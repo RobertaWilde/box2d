@@ -74,11 +74,11 @@ You can perform the time step anywhere in your game loop, but you should be awar
 things. For example, you must create bodies before the time step if you want to get collision
 results for the new bodies in that frame.
 
-As I discussed in the [HelloWorld tutorial](@ref hello), you should use a fixed time step. A time
-step of 1/60 seconds (60Hz) will usually deliver a high quality simulation. Avoid larger time steps.
-Contact stiffness is capped relative to the sub-step rate, so a large time step makes contacts soft.
-If your game runs at a lower frame rate, take several steps per frame. See
-[Time step](@ref time-step).
+As I discussed in the [HelloWorld tutorial](@ref hello), a fixed physics time step of 1/60 seconds
+(60Hz) gives a high quality simulation. `b2World_Step` accumulates frame time and runs physics in
+those fixed steps, so a lower display frame rate may run several physics steps in one call without
+changing the trajectory. If game logic must stay in lockstep with physics, drive an explicit
+accumulator. See [Time step](@ref time-step).
 
 The sub-step count is used to increase accuracy. By sub-stepping the solver divides up time into
 small increments and the bodies move by a small amount. This allows joints and contacts to respond

@@ -35,6 +35,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#define B2_FIXED_TIME_STEP ( 1.0f / 60.0f )
+#define B2_TIME_STEP_EPSILON 1.0e-8
+
 _Static_assert( B2_MAX_WORLDS > 0, "must be 1 or more" );
 _Static_assert( B2_MAX_WORLDS < UINT16_MAX, "B2_MAX_WORLDS limit exceeded" );
 static b2World b2_worlds[B2_MAX_WORLDS];
@@ -1227,7 +1230,28 @@ static b2TaskBatch b2ContinueStepInternal( b2World* world )
 	B2_UNUSED( context );
 	B2_ASSERT( b2AtomicLoadInt( &context->pendingCount ) == 0 );
 	B2_ASSERT( context->joinTree == false || b2AtomicLoadInt( &context->treePending ) == 0 );
-	return b2AdvanceStep( world );
+
+	for ( ;; )
+	{
+		b2TaskBatch batch = b2AdvanceStep( world );
+		if ( batch.count > 0 )
+		{
+			return batch;
+		}
+
+		if ( world->pendingStepCount == 0 )
+		{
+			return batch;
+		}
+
+		world->pendingStepCount -= 1;
+		b2WorldId worldId = { (uint16_t)( world->worldId + 1 ), world->generation };
+		batch = b2StartStep( world, worldId, B2_FIXED_TIME_STEP, world->pendingSubStepCount, false );
+		if ( batch.count > 0 )
+		{
+			return batch;
+		}
+	}
 }
 
 typedef struct b2StepDriver
@@ -1312,18 +1336,35 @@ static void b2RunTaskBatch( b2StepDriver* driver, b2TaskBatch batch )
 	}
 }
 
-void b2World_Step( b2WorldId worldId, float timeStep, int subStepCount )
+static int b2ConsumeFrameTime( b2World* world, float timeStep )
 {
-	B2_CHECK_INPUT( b2IsValidFloat( timeStep ) );
-
-	b2World* world = b2GetWorldFromId( worldId );
-	B2_ASSERT( world->locked == false );
-	if ( world->locked )
+	if ( timeStep <= 0.0f )
 	{
-		b2TracyCFrame;
-		return;
+		return 0;
 	}
 
+	const double fixedTimeStep = (double)B2_FIXED_TIME_STEP;
+	world->stepAccumulator += (double)timeStep;
+
+	int stepCount = 0;
+	while ( world->stepAccumulator + B2_TIME_STEP_EPSILON >= fixedTimeStep )
+	{
+		world->stepAccumulator -= fixedTimeStep;
+		stepCount += 1;
+	}
+
+	// Float frame times such as 1/20 accumulate a tiny negative residue over a few fixed steps.
+	// Clamp only that numerical noise so it cannot delay a later step.
+	if ( world->stepAccumulator < 0.0 && world->stepAccumulator > -B2_TIME_STEP_EPSILON )
+	{
+		world->stepAccumulator = 0.0;
+	}
+
+	return stepCount;
+}
+
+static void b2StepOnce( b2World* world, b2WorldId worldId, float timeStep, int subStepCount )
+{
 	b2TracyCZoneNC( world_step, "Step", b2_colorBox2DGreen, true );
 
 	if ( world->useScheduler )
@@ -1412,6 +1453,32 @@ void b2World_Step( b2WorldId worldId, float timeStep, int subStepCount )
 	b2TracyCZoneEnd( world_step );
 }
 
+void b2World_Step( b2WorldId worldId, float timeStep, int subStepCount )
+{
+	B2_CHECK_INPUT( b2IsValidFloat( timeStep ) );
+
+	b2World* world = b2GetWorldFromId( worldId );
+	B2_ASSERT( world->locked == false );
+	if ( world->locked )
+	{
+		b2TracyCFrame;
+		return;
+	}
+
+	// A zero step still runs the event lifecycle, but it must not consume fixed-step time.
+	if ( timeStep <= 0.0f )
+	{
+		b2StepOnce( world, worldId, timeStep, subStepCount );
+		return;
+	}
+
+	int stepCount = b2ConsumeFrameTime( world, timeStep );
+	for ( int i = 0; i < stepCount; ++i )
+	{
+		b2StepOnce( world, worldId, B2_FIXED_TIME_STEP, subStepCount );
+	}
+}
+
 b2TaskBatch b2World_BeginStep( b2WorldId worldId, float timeStep, int subStepCount )
 {
 	B2_CHECK_INPUT_RETURN( b2IsValidFloat( timeStep ), (b2TaskBatch){ 0 } );
@@ -1423,7 +1490,22 @@ b2TaskBatch b2World_BeginStep( b2WorldId worldId, float timeStep, int subStepCou
 		return (b2TaskBatch){ 0 };
 	}
 
-	return b2StartStep( world, worldId, timeStep, subStepCount, false );
+	if ( timeStep <= 0.0f )
+	{
+		world->pendingStepCount = 0;
+		return b2StartStep( world, worldId, timeStep, subStepCount, false );
+	}
+
+	int stepCount = b2ConsumeFrameTime( world, timeStep );
+	world->pendingStepCount = stepCount;
+	world->pendingSubStepCount = subStepCount;
+	if ( stepCount == 0 )
+	{
+		return (b2TaskBatch){ 0 };
+	}
+
+	world->pendingStepCount -= 1;
+	return b2StartStep( world, worldId, B2_FIXED_TIME_STEP, subStepCount, false );
 }
 
 b2TaskBatch b2World_ContinueStep( b2WorldId worldId )

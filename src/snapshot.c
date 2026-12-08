@@ -32,7 +32,7 @@
 
 // Bump this if any of the data structures below get modified. The layout hash only catches
 // size changes, a same-size reinterpretation like the contact cache reshape needs this bump.
-#define B2_SNAP_VERSION 15u
+#define B2_SNAP_VERSION 16u
 
 // Header flag bits
 #define B2_SNAP_FLAG_VALIDATION 0x1u // image was built with validation, only used for diagnostics
@@ -458,6 +458,9 @@ static void b2SerWorldConfig( b2RecBuffer* buf, const b2World* world )
 	// Step scaling cached for the force/torque reporting getters, which run between steps
 	b2SnapW_Bytes( buf, &world->inv_h, sizeof( float ) );
 	b2SnapW_Bytes( buf, &world->inv_dt, sizeof( float ) );
+	b2SnapW_Bytes( buf, &world->stepAccumulator, sizeof( double ) );
+	b2SnapW_I32( buf, world->pendingStepCount );
+	b2SnapW_I32( buf, world->pendingSubStepCount );
 	// End-event double-buffer parity, so the first post-restore event query reads the right half
 	b2SnapW_I32( buf, world->endEventArrayIndex );
 	// maxCapacity (b2Capacity struct)
@@ -486,6 +489,9 @@ static void b2DesWorldConfig( b2SnapReader* r, b2World* world )
 	world->splitIslandId = b2SnapR_I32( r );
 	b2SnapR_Bytes( r, &world->inv_h, sizeof( float ) );
 	b2SnapR_Bytes( r, &world->inv_dt, sizeof( float ) );
+	b2SnapR_Bytes( r, &world->stepAccumulator, sizeof( double ) );
+	world->pendingStepCount = b2SnapR_I32( r );
+	world->pendingSubStepCount = b2SnapR_I32( r );
 	world->endEventArrayIndex = b2SnapR_I32( r );
 	b2SnapR_Bytes( r, &world->maxCapacity, sizeof( b2Capacity ) );
 	uint8_t flags = 0;

@@ -42,16 +42,19 @@ B2_API void b2DestroyWorld( b2WorldId worldId );
 /// World id validation. Provides validation for up to 64K allocations.
 B2_API bool b2World_IsValid( b2WorldId id );
 
-/// Simulate a world for one time step. This performs collision detection, integration, and
-/// constraint solution.
+/// Simulate a world for one frame. This performs collision detection, integration, and constraint
+/// solution. Frame time is accumulated and consumed in fixed 1/60 second physics steps, so the
+/// trajectory does not depend on the display frame rate. A low frame rate may run several physics
+/// steps in one call.
 /// @param worldId The world to simulate
-/// @param timeStep The amount of time to simulate, this should be a fixed number. Usually 1/60.
+/// @param timeStep The frame time to simulate. Usually 1/60. Zero still clears transient events.
 /// @param subStepCount The number of sub-steps, increasing the sub-step count can increase
 /// accuracy. Usually 4.
 B2_API void b2World_Step( b2WorldId worldId, float timeStep, int subStepCount );
 
 /// The pull model for tasking. Instead of getting task callbacks from b2World_Step you can call
-/// this to kick off a step and get an array of tasks to execute.
+/// this to kick off a step and get an array of tasks to execute. The frame time is accumulated in
+/// the same way as b2World_Step, so ContinueStep may start several fixed physics steps.
 B2_API b2TaskBatch b2World_BeginStep( b2WorldId worldId, float timeStep, int subStepCount );
 
 /// Call this after executing each task batch. The step is done when the batch is empty.

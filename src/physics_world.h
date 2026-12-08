@@ -218,6 +218,13 @@ typedef struct b2World
 	bool enableWarmStarting;
 	bool enableContinuous;
 	bool inUse;
+
+	// Frame time that has not yet been consumed by a fixed physics step.
+	double stepAccumulator;
+
+	// Fixed steps queued by the pull-model entry point. b2World_Step drains its queue inline.
+	int pendingStepCount;
+	int pendingSubStepCount;
 } b2World;
 
 b2World* b2GetWorldFromId( b2WorldId id );

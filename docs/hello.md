@@ -163,9 +163,9 @@ equations at discrete points of time. This goes along with the traditional game 
 essentially have a flip book of movement on the screen. So we need to pick a time step for Box2D.
 Generally physics engines for games like a time step at least as fast as 60Hz or 1/60 seconds. You
 can get away with larger time steps, but you will have to be more careful about setting up your
-simulation. It is also not good for the time step to vary from frame to frame. A variable time step
-produces variable results, which makes it difficult to debug. So don't tie the time step to your
-frame rate. Without further ado, here is the time step.
+simulation. `b2World_Step` accumulates the frame delta and advances physics in fixed 1/60 second
+steps, so a variable display frame rate does not produce variable results. An explicit accumulator
+is still useful when game logic must run once per physics step.
 
 ```c
 float timeStep = 1.0f / 60.0f;

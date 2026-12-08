@@ -40,9 +40,13 @@ If your sprites and debug drawing disagree, check for full extents passed as hal
 
 ## Time step {#time-step}
 
-Use a fixed time step, such as 60Hz, with 4 sub-steps. Driving the step with a variable frame time
-makes the simulation depend on the frame rate. Accumulate the frame time and take as many fixed steps
-as fit. Read events after every step, not once per frame, because each step resets the event arrays.
+Use a fixed time step, such as 60Hz, with 4 sub-steps. `b2World_Step` accumulates the supplied frame
+time and advances physics in fixed 1/60 second steps, so passing a variable frame time does not
+change the trajectory. A low frame rate may run several physics steps in one call.
+
+If your game logic or event handling must run once per physics step, drive the loop explicitly.
+Accumulate the frame time and take as many fixed steps as fit. Read events after every step, not once
+per frame, because each step resets the event arrays.
 
 ![Fixed Time Step](images/fixed_step.svg)
 

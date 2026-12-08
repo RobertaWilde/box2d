@@ -53,6 +53,7 @@ extern int SortTest( void );
 extern int StepTest( void );
 extern int TableTest( void );
 extern int ThreadTest( void );
+extern int TimeStepTest( void );
 extern int WorldTest( void );
 
 int TestAssertFcn( const char* condition, const char* fileName, int lineNumber )
@@ -133,6 +134,7 @@ int main( int argc, char** argv )
 	MAYBE_RUN_TEST( SortTest );
 	MAYBE_RUN_TEST( StepTest );
 	MAYBE_RUN_TEST( ThreadTest );
+	MAYBE_RUN_TEST( TimeStepTest );
 	MAYBE_RUN_TEST( WorldTest );
 
 	printf( "======================================\n" );
