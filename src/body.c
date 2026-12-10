@@ -10,6 +10,7 @@
 #include "island.h"
 #include "joint.h"
 #include "physics_world.h"
+#include "query_reentry.h"
 #include "recording.h"
 #include "sensor.h"
 #include "shape.h"
@@ -343,6 +344,21 @@ void b2DestroyBody( b2BodyId bodyId )
 	if ( world == NULL )
 	{
 		return;
+	}
+
+	if ( b2QueryReentry_ThreadDepth() > 0 )
+	{
+		b2QueryDeferredOperation operation = {
+			.kind = b2QueryDeferredBody,
+			.worldIndex = world->worldId,
+			.worldGeneration = world->generation,
+			.bodyId = bodyId,
+		};
+		if ( b2QueryReentry_DeferOperation( &operation ) )
+		{
+			b2Log( "deferred body destruction until the active query callback returns\n" );
+			return;
+		}
 	}
 
 	// Record before destroying (body must still be valid)

@@ -1,0 +1,61 @@
+Starting Box2D unit tests
+Filter: QueryReentryTest
+======================================
+test skipped: TableTest
+test skipped: BitSetTest
+test skipped: ChainTest
+test skipped: CollisionTest
+test skipped: ContainerTest
+test skipped: DeterminismTest
+test skipped: DistanceTest
+test skipped: DynamicTreeTest
+test skipped: IdTest
+test skipped: InvalidInputTest
+test skipped: JointTest
+test skipped: LargeWorldTest
+test skipped: MathTest
+test skipped: MoverTest
+test skipped: RecordingKeyframeTest
+test skipped: RecordingOutlinerTest
+test skipped: RecordingQueryScrubTest
+test skipped: RecordingScrubTest
+test skipped: RecordingSIMDWidthTest
+test skipped: RecordingTest
+test skipped: ReStepRaceTest
+test skipped: RestitutionTest
+test skipped: ShapeTest
+test skipped: SnapshotTest
+test skipped: SortTest
+test skipped: StepTest
+test skipped: ThreadTest
+Box2D: query reentrancy rejected: record capacity 32 reached for world 32
+
+  subtest passed: GuardRecordLimitsTest
+Box2D: query reentrancy rejected: world 17 depth 8 exceeds limit 8
+
+  subtest passed: GuardWorldDepthAndInvalidInputTest
+  subtest passed: DeferredOperationQueueTest
+  subtest passed: SingleLayerAllQueryKindsTest
+  subtest passed: BoundedNestedQueryTest
+Box2D: query reentrancy rejected: world 0 depth 8 exceeds limit 8
+
+  subtest passed: UltraDeepNestingIsRejectedObservationallyTest
+Box2D: deferred shape destruction until the active query callback returns
+
+  subtest passed: DestroyShapeInCallbackTest
+Box2D: deferred body destruction until the active query callback returns
+
+  subtest passed: DestroyBodyInCallbackTest
+Box2D: deferred world destruction until the active query callback returns
+
+  subtest passed: DestroyWorldInCallbackTest
+  subtest passed: CallbackMutatesQueryConditionsTest
+  subtest passed: CallbackReturnsFailureAndGuardBalancesTest
+  subtest passed: ConcurrentQueriesTest
+query reentry guarded query smoke: 2000 queries in 0.42 ms
+  subtest passed: GuardOverheadSmokeTest
+test passed: QueryReentryTest after 0.00 s
+test skipped: WorldTest
+======================================
+All Box2D tests passed!
+Test duration = 0.00 s

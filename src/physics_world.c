@@ -26,6 +26,7 @@
 #include "simd.h"
 #include "solver.h"
 #include "solver_set.h"
+#include "query_reentry.h"
 #include "task.h"
 
 #include "box2d/box2d.h"
@@ -337,6 +338,21 @@ b2WorldId b2CreateWorld( const b2WorldDef* def )
 void b2DestroyWorld( b2WorldId worldId )
 {
 	b2World* world = b2GetWorldFromId( worldId );
+	if ( b2QueryReentry_ThreadDepth() > 0 )
+	{
+		b2QueryDeferredOperation operation = {
+			.kind = b2QueryDeferredWorld,
+			.worldIndex = world->worldId,
+			.worldGeneration = world->generation,
+			.worldId = worldId,
+		};
+		if ( b2QueryReentry_DeferOperation( &operation ) )
+		{
+			b2Log( "deferred world destruction until the active query callback returns\n" );
+			return;
+		}
+	}
+
 	B2_CHECK_INPUT( world->locked == false );
 
 	// Detach any recording before teardown. The user owns and frees the recording buffer.
@@ -2794,6 +2810,32 @@ void b2World_DumpMemoryStats( b2WorldId worldId )
 	fclose( file );
 }
 
+static void b2FlushDeferredQueryMutation( const b2QueryDeferredOperation* operation, void* context )
+{
+	B2_UNUSED( context );
+
+	b2WorldId validationId = { (uint16_t)( operation->worldIndex + 1 ), operation->worldGeneration };
+	if ( b2World_IsValid( validationId ) == false )
+	{
+		return;
+	}
+
+	switch ( operation->kind )
+	{
+		case b2QueryDeferredShape:
+			b2DestroyShape( operation->shapeId, operation->updateBodyMass != 0 );
+			break;
+
+		case b2QueryDeferredBody:
+			b2DestroyBody( operation->bodyId );
+			break;
+
+		case b2QueryDeferredWorld:
+			b2DestroyWorld( operation->worldId );
+			break;
+	}
+}
+
 typedef struct WorldQueryContext
 {
 	b2World* world;
@@ -2831,6 +2873,13 @@ b2TreeStats b2World_OverlapAABB( b2WorldId worldId, b2Pos origin, b2AABB aabb, b
 	b2World* world = b2GetWorldFromId( worldId );
 	B2_ASSERT( world->locked == false );
 	if ( world->locked )
+	{
+		return treeStats;
+	}
+
+	b2QueryReentryFrame reentryFrame = { 0 };
+	if ( b2QueryReentry_Begin( &reentryFrame, world->worldId, b2QueryReentryOverlapAABB ) !=
+		 B2_QUERY_REENTRY_ALLOWED )
 	{
 		return treeStats;
 	}
@@ -2873,6 +2922,11 @@ b2TreeStats b2World_OverlapAABB( b2WorldId worldId, b2Pos origin, b2AABB aabb, b
 		b2RecQueryCommit( world->recording, 0xE0, &recWriter );
 	}
 
+	bool outermostQuery = b2QueryReentry_End( &reentryFrame );
+	if ( outermostQuery )
+	{
+		b2QueryReentry_DrainDeferred( b2FlushDeferredQueryMutation, NULL );
+	}
 	return treeStats;
 }
 
@@ -2939,7 +2993,17 @@ b2TreeStats b2World_OverlapShape( b2WorldId worldId, b2Pos origin, const b2Shape
 		return treeStats;
 	}
 
+	b2QueryReentryFrame reentryFrame = { 0 };
+	if ( b2QueryReentry_Begin( &reentryFrame, world->worldId, b2QueryReentryOverlapShape ) !=
+		 B2_QUERY_REENTRY_ALLOWED )
+	{
+		return treeStats;
+	}
+
 	B2_ASSERT( b2IsValidPos( origin ) );
+	B2_CHECK_INPUT_RETURN( proxy != NULL, treeStats );
+
+	b2ShapeProxy proxySnapshot = *proxy;
 
 	b2RecQueryWriter recWriter = { 0 };
 	if ( world->recording != NULL )
@@ -2948,7 +3012,7 @@ b2TreeStats b2World_OverlapShape( b2WorldId worldId, b2Pos origin, const b2Shape
 		recWriter.userFcn.overlapFcn = fcn;
 		b2RecW_WORLDID( &recWriter.buf, worldId );
 		b2RecW_POSITION( &recWriter.buf, origin );
-		b2RecW_SHAPEPROXY( &recWriter.buf, *proxy );
+		b2RecW_SHAPEPROXY( &recWriter.buf, proxySnapshot );
 		b2RecW_QUERYFILTER( &recWriter.buf, filter );
 		recWriter.countOffset = b2RecReserveU32( &recWriter.buf );
 		fcn = b2RecOverlapTrampoline;
@@ -2956,9 +3020,10 @@ b2TreeStats b2World_OverlapShape( b2WorldId worldId, b2Pos origin, const b2Shape
 	}
 
 	// Relative box lifted to world float with outward rounding, conservative for the tree
-	b2AABB aabb = b2OffsetAABB( b2MakeAABB( proxy->points, proxy->count, proxy->radius ), origin );
+	b2AABB aabb =
+		b2OffsetAABB( b2MakeAABB( proxySnapshot.points, proxySnapshot.count, proxySnapshot.radius ), origin );
 	WorldOverlapContext worldContext = {
-		world, fcn, filter, proxy, origin, context,
+		world, fcn, filter, &proxySnapshot, origin, context,
 	};
 
 	for ( int i = 0; i < b2_bodyTypeCount; ++i )
@@ -2977,6 +3042,11 @@ b2TreeStats b2World_OverlapShape( b2WorldId worldId, b2Pos origin, const b2Shape
 		b2RecQueryCommit( world->recording, 0xE1, &recWriter );
 	}
 
+	bool outermostQuery = b2QueryReentry_End( &reentryFrame );
+	if ( outermostQuery )
+	{
+		b2QueryReentry_DrainDeferred( b2FlushDeferredQueryMutation, NULL );
+	}
 	return treeStats;
 }
 
@@ -3047,6 +3117,13 @@ b2TreeStats b2World_CastRay( b2WorldId worldId, b2Pos origin, b2Vec2 translation
 	B2_ASSERT( b2IsValidPos( origin ) );
 	B2_ASSERT( b2IsValidVec2( translation ) );
 
+	b2QueryReentryFrame reentryFrame = { 0 };
+	if ( b2QueryReentry_Begin( &reentryFrame, world->worldId, b2QueryReentryCastRay ) !=
+		 B2_QUERY_REENTRY_ALLOWED )
+	{
+		return treeStats;
+	}
+
 	b2RecQueryWriter recWriter = { 0 };
 	if ( world->recording != NULL )
 	{
@@ -3090,6 +3167,11 @@ b2TreeStats b2World_CastRay( b2WorldId worldId, b2Pos origin, b2Vec2 translation
 		b2RecQueryCommit( world->recording, 0xE2, &recWriter );
 	}
 
+	bool outermostQuery = b2QueryReentry_End( &reentryFrame );
+	if ( outermostQuery )
+	{
+		b2QueryReentry_DrainDeferred( b2FlushDeferredQueryMutation, NULL );
+	}
 	return treeStats;
 }
 
@@ -3125,6 +3207,13 @@ b2RayResult b2World_CastRayClosest( b2WorldId worldId, b2Pos origin, b2Vec2 tran
 	B2_ASSERT( b2IsValidPos( origin ) );
 	B2_ASSERT( b2IsValidVec2( translation ) );
 
+	b2QueryReentryFrame reentryFrame = { 0 };
+	if ( b2QueryReentry_Begin( &reentryFrame, world->worldId, b2QueryReentryCastRayClosest ) !=
+		 B2_QUERY_REENTRY_ALLOWED )
+	{
+		return result;
+	}
+
 	b2RayCastInput input = { b2ToVec2( origin ), translation, 1.0f };
 	WorldRayCastContext worldContext = { world, b2RayCastClosestFcn, filter, 1.0f, origin, &result };
 
@@ -3155,6 +3244,11 @@ b2RayResult b2World_CastRayClosest( b2WorldId worldId, b2Pos origin, b2Vec2 tran
 		b2RecBufFree( &recBuf );
 	}
 
+	bool outermostQuery = b2QueryReentry_End( &reentryFrame );
+	if ( outermostQuery )
+	{
+		b2QueryReentry_DrainDeferred( b2FlushDeferredQueryMutation, NULL );
+	}
 	return result;
 }
 
@@ -3230,6 +3324,16 @@ b2TreeStats b2World_CastShape( b2WorldId worldId, b2Pos origin, const b2ShapePro
 
 	B2_ASSERT( b2IsValidPos( origin ) );
 	B2_ASSERT( b2IsValidVec2( translation ) );
+	B2_CHECK_INPUT_RETURN( proxy != NULL, treeStats );
+
+	b2QueryReentryFrame reentryFrame = { 0 };
+	if ( b2QueryReentry_Begin( &reentryFrame, world->worldId, b2QueryReentryCastShape ) !=
+		 B2_QUERY_REENTRY_ALLOWED )
+	{
+		return treeStats;
+	}
+
+	b2ShapeProxy proxySnapshot = *proxy;
 
 	b2RecQueryWriter recWriter = { 0 };
 	if ( world->recording != NULL )
@@ -3238,7 +3342,7 @@ b2TreeStats b2World_CastShape( b2WorldId worldId, b2Pos origin, const b2ShapePro
 		recWriter.userFcn.castFcn = fcn;
 		b2RecW_WORLDID( &recWriter.buf, worldId );
 		b2RecW_POSITION( &recWriter.buf, origin );
-		b2RecW_SHAPEPROXY( &recWriter.buf, *proxy );
+		b2RecW_SHAPEPROXY( &recWriter.buf, proxySnapshot );
 		b2RecW_VEC2( &recWriter.buf, translation );
 		b2RecW_QUERYFILTER( &recWriter.buf, filter );
 		recWriter.countOffset = b2RecReserveU32( &recWriter.buf );
@@ -3252,13 +3356,13 @@ b2TreeStats b2World_CastShape( b2WorldId worldId, b2Pos origin, const b2ShapePro
 	worldContext.filter = filter;
 	worldContext.fraction = 1.0f;
 	worldContext.origin = origin;
-	worldContext.input.proxy = *proxy;
+	worldContext.input.proxy = proxySnapshot;
 	worldContext.input.translation = translation;
 	worldContext.input.maxFraction = 1.0f;
 	worldContext.userContext = context;
 
 	// Create a conservative world space box from the proxy and origin.
-	b2AABB localBox = b2MakeAABB( proxy->points, proxy->count, proxy->radius );
+	b2AABB localBox = b2MakeAABB( proxySnapshot.points, proxySnapshot.count, proxySnapshot.radius );
 	b2AABB box = b2OffsetAABB( localBox, origin );
 	b2BoxCastInput treeInput = { box, translation, 1.0f };
 
@@ -3284,6 +3388,11 @@ b2TreeStats b2World_CastShape( b2WorldId worldId, b2Pos origin, const b2ShapePro
 		b2RecQueryCommit( world->recording, 0xE3, &recWriter );
 	}
 
+	bool outermostQuery = b2QueryReentry_End( &reentryFrame );
+	if ( outermostQuery )
+	{
+		b2QueryReentry_DrainDeferred( b2FlushDeferredQueryMutation, NULL );
+	}
 	return treeStats;
 }
 
@@ -3334,6 +3443,7 @@ static float MoverCastCallback( const b2BoxCastInput* input, int proxyId, uint64
 float b2World_CastMover( b2WorldId worldId, b2Pos origin, const b2Capsule* mover, b2Vec2 translation,
 						 b2QueryFilter filter )
 {
+	B2_CHECK_INPUT_RETURN( mover != NULL, 1.0f );
 	B2_ASSERT( b2IsValidPos( origin ) );
 	B2_ASSERT( b2IsValidVec2( translation ) );
 	B2_ASSERT( mover->radius > 2.0f * B2_LINEAR_SLOP );
@@ -3341,6 +3451,13 @@ float b2World_CastMover( b2WorldId worldId, b2Pos origin, const b2Capsule* mover
 	b2World* world = b2GetWorldFromId( worldId );
 	B2_ASSERT( world->locked == false );
 	if ( world->locked )
+	{
+		return 1.0f;
+	}
+
+	b2QueryReentryFrame reentryFrame = { 0 };
+	if ( b2QueryReentry_Begin( &reentryFrame, world->worldId, b2QueryReentryCastMover ) !=
+		 B2_QUERY_REENTRY_ALLOWED )
 	{
 		return 1.0f;
 	}
@@ -3389,6 +3506,11 @@ float b2World_CastMover( b2WorldId worldId, b2Pos origin, const b2Capsule* mover
 		b2RecBufFree( &recBuf );
 	}
 
+	bool outermostQuery = b2QueryReentry_End( &reentryFrame );
+	if ( outermostQuery )
+	{
+		b2QueryReentry_DrainDeferred( b2FlushDeferredQueryMutation, NULL );
+	}
 	return worldContext.fraction;
 }
 
@@ -3446,6 +3568,14 @@ void b2World_CollideMover( b2WorldId worldId, b2Pos origin, const b2Capsule* mov
 	}
 
 	B2_ASSERT( b2IsValidPos( origin ) );
+	B2_CHECK_INPUT( mover != NULL );
+
+	b2QueryReentryFrame reentryFrame = { 0 };
+	if ( b2QueryReentry_Begin( &reentryFrame, world->worldId, b2QueryReentryCollideMover ) !=
+		 B2_QUERY_REENTRY_ALLOWED )
+	{
+		return;
+	}
 
 	b2RecQueryWriter recWriter = { 0 };
 	if ( world->recording != NULL )
@@ -3484,6 +3614,12 @@ void b2World_CollideMover( b2WorldId worldId, b2Pos origin, const b2Capsule* mov
 		b2RecPatchU32( &recWriter.buf, recWriter.countOffset, recWriter.hitCount );
 		// CollideMover returns void; no TREESTATS tail
 		b2RecQueryCommit( world->recording, 0xE4, &recWriter );
+	}
+
+	bool outermostQuery = b2QueryReentry_End( &reentryFrame );
+	if ( outermostQuery )
+	{
+		b2QueryReentry_DrainDeferred( b2FlushDeferredQueryMutation, NULL );
 	}
 }
 

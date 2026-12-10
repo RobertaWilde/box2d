@@ -1,0 +1,17 @@
+{
+  "root": "/home/dev/feedback/uid76666",
+  "B": "/home/dev/feedback/uid76666",
+  "sha": "bc7f863235d0679461cd037c8e15a1ed77a86e80",
+  "wslDistro": "Ubuntu-26.04",
+  "source": {
+    "owner": "erincatto",
+    "repo": "box2d",
+    "sha": "bc7f863235d0679461cd037c8e15a1ed77a86e80"
+  },
+  "fork": {
+    "owner": "RobertaWilde",
+    "repo": "box2d",
+    "cloneUrl": "https://github.com/RobertaWilde/box2d.git"
+  },
+  "at": "2026-12-09T23:30:50.571Z"
+}

@@ -7,6 +7,7 @@
 #include "broad_phase.h"
 #include "contact.h"
 #include "physics_world.h"
+#include "query_reentry.h"
 #include "recording.h"
 #include "sensor.h"
 
@@ -500,6 +501,22 @@ void b2DestroyShape( b2ShapeId shapeId, bool updateBodyMass )
 	if ( world == NULL )
 	{
 		return;
+	}
+
+	if ( b2QueryReentry_ThreadDepth() > 0 )
+	{
+		b2QueryDeferredOperation operation = {
+			.kind = b2QueryDeferredShape,
+			.worldIndex = shapeId.world0,
+			.worldGeneration = world->generation,
+			.shapeId = shapeId,
+			.updateBodyMass = updateBodyMass ? 1 : 0,
+		};
+		if ( b2QueryReentry_DeferOperation( &operation ) )
+		{
+			b2Log( "deferred shape destruction until the active query callback returns\n" );
+			return;
+		}
 	}
 
 	b2Shape* shape = b2GetShape( world, shapeId );

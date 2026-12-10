@@ -23,6 +23,7 @@ set(BOX2D_TEST_FILES
     test_sort.c
     test_step.c
     test_table.c
+    test_query_reentry.c
     test_thread.c
     test_world.c
 )

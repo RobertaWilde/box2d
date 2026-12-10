@@ -1,0 +1,19 @@
+round  1: guarded=  8855.6 ns/query legacy=  9331.8 ns/query ratio=0.9490
+round  2: guarded=  9074.9 ns/query legacy=  9165.2 ns/query ratio=0.9901
+round  3: guarded=  9668.6 ns/query legacy= 10192.5 ns/query ratio=0.9486
+round  4: guarded=  9149.9 ns/query legacy=  9489.5 ns/query ratio=0.9642
+round  5: guarded=  9266.9 ns/query legacy=  9368.0 ns/query ratio=0.9892
+round  6: guarded=  9241.0 ns/query legacy=  9362.0 ns/query ratio=0.9871
+round  7: guarded=  9316.2 ns/query legacy=  9213.7 ns/query ratio=1.0111
+round  8: guarded=  9313.9 ns/query legacy=  8903.2 ns/query ratio=1.0461
+round  9: guarded=  9137.8 ns/query legacy=  9633.9 ns/query ratio=0.9485
+round 10: guarded=  9175.2 ns/query legacy=  9201.8 ns/query ratio=0.9971
+round 11: guarded=  9191.2 ns/query legacy= 12697.4 ns/query ratio=0.7239
+round 12: guarded=  9436.9 ns/query legacy=  9299.3 ns/query ratio=1.0148
+round 13: guarded=  9341.4 ns/query legacy=  9095.5 ns/query ratio=1.0270
+round 14: guarded= 10616.1 ns/query legacy=  9361.1 ns/query ratio=1.1341
+round 15: guarded=  8975.4 ns/query legacy=  9309.5 ns/query ratio=0.9641
+shapes=2048 queries_per_round=256 rounds=15
+median guarded=9241.0 legacy=9331.8 ratio=0.9903
+best  guarded=8855.6 legacy=8903.2 ratio=0.9947 limit=1.05
+callback calls guarded=7864320 legacy=7864320 expected_per_path=7864320

@@ -309,6 +309,13 @@ pre-solve, custom filter, and friction and restitution callbacks, which run duri
 worker threads. It also applies to query and cast callbacks. Collect what you need and act after the
 callback returns.
 
+Spatial query callbacks use a bounded thread-local reentrancy guard. Nested queries on the same
+world are allowed only up to the fixed depth and record limits; beyond those limits the nested
+query returns an empty result and increments observable rejection counters/logs. Destroying a
+shape, body, or world from a spatial query callback is queued on the calling thread and applied
+after the outermost query returns, so the active BVH traversal is not mutated. Creation, joint
+destruction, and other world writes should still be deferred by the application.
+
 The context pointer you pass with a callback is opaque to Box2D. It must stay valid while the
 callback is installed, so don't point it at a local variable. The friction and restitution callbacks
 get no context because they are expensive and should be rarely used and have a very simple

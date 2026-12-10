@@ -49,6 +49,8 @@ set(BOX2D_SOURCE_FILES
 	pogo_joint.c
 	prismatic_joint.c
 	qsort.h
+	query_reentry.c
+	query_reentry.h
 	recording_ops.inl
 	recording.c
 	recording.h

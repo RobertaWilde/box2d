@@ -36,3 +36,24 @@ if (NOT BUILD_SHARED_LIBS)
 	target_include_directories(wave_soak PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 	target_link_libraries(wave_soak PRIVATE box2d shared)
 endif()
+
+# The faithful baseline path reaches internal world/tree structures, so it follows wave_soak and
+# only builds against the static library where internal symbols are available to the executable.
+if (NOT BUILD_SHARED_LIBS)
+	add_executable(query_reentry_bench query_reentry_bench.c)
+
+	set_target_properties(query_reentry_bench PROPERTIES
+		C_STANDARD 17
+		C_STANDARD_REQUIRED YES
+		C_EXTENSIONS NO
+	)
+
+	if (BOX2D_COMPILE_WARNING_AS_ERROR)
+		set_target_properties(query_reentry_bench PROPERTIES COMPILE_WARNING_AS_ERROR ON)
+	endif()
+
+	target_include_directories(query_reentry_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+	target_link_libraries(query_reentry_bench PRIVATE box2d)
+
+	source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX "" FILES query_reentry_bench.c)
+endif()
